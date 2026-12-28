@@ -28,9 +28,6 @@ with sync_playwright() as p:
             page.goto(base + path)
             page.wait_for_load_state('networkidle')
             if name in ('preview', 'activity'):
-                page.screenshot(path='%s/debug.png' % out)
-            page.wait_for_load_state('networkidle')
-            if name in ('preview', 'activity'):
                 page.get_by_role('link', name='Check Facebook now' if name == 'preview' else 'Check now').click()
                 page.wait_for_load_state('networkidle')
             width = page.evaluate('document.documentElement.scrollWidth')
