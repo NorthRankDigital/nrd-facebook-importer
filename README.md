@@ -4,74 +4,45 @@
 
 ## Features
 
-- **Facebook OAuth Authentication** — Connect via Facebook Login with long-lived user tokens (60-day expiry).
-- **Scheduled Imports** — Automatically sync events on a configurable schedule (hourly, twice daily, daily, weekly).
-- **Smart Event Management** — Automatically removes past events, deduplicates overlapping entries, and cleans up canceled/removed events.
-- **Media Handling** — Downloads event cover images as featured images with proper alt text. Re-downloads if accidentally removed.
-- **Import Log** — Tracks sync activity with retention of the last 5 sync cycles.
-- **Admin Table** — Sortable columns (start, end, status), filterable by status and month.
-- **Optional Public Pages** — Enable frontend archive (`/events/`) and single event pages with REST API support.
-- **Email Notifications** — Optional email alert to the site admin when the Facebook token is expiring or has expired.
-- **Date Range Control** — Configure how far ahead to pull events (1–12 months).
-- **Default Event Image** — Set a fallback image URL for events without a cover photo.
+See `readme.txt`. In short: it imports your page's events as posts of type `nrd-facebook-event`, shows each
+real event once, keeps what people did by hand, and never deletes anything because Facebook had a bad day.
 
 ## Requirements
 
-- WordPress 5.0+
+- WordPress 5.8+
 - PHP 8.0+
-- A Facebook App (App ID and App Secret)
-- SMTP plugin recommended for email notifications (e.g., Fluent SMTP)
+- A Facebook app (App ID and App Secret)
 
-## Installation
+## How it behaves
 
-1. Download the plugin from the GitHub repository.
-2. Upload to your WordPress site's `wp-content/plugins/` directory.
-3. Activate the plugin through the **Plugins** menu in WordPress.
+- **Published = shown.** Hidden, merged and switched-off co-hosted events are drafts.
+- **Only imported events are removed by a sync.** They have `nrdfi_source` = `facebook`. Anything else is
+  treated as made by hand. After an update, an event becomes "imported" when Facebook lists it again.
+- **Removals:** nothing is removed after an empty, partial or failed answer. If 3 or more upcoming events
+  making up more than 40% of them (or all of them) disappear at once, a person is asked first.
+  Removed and past events go to the trash. Past events made by hand become drafts.
+- **Duplicates:** events by the same owner are never matched. A pair is merged without asking only when they
+  start within 30 minutes of each other and agree in two independent ways. Doubtful pairs show both and are
+  listed under "Needs a look". Answers are stored by Facebook ID and can be undone.
+- **Edits:** a changed name, description or picture is kept. Times and links follow Facebook.
+- **Hosted / co-hosted:** from the event's `owner`. Facebook limits who may read this; if it refuses, events
+  are imported as before and the status line says so.
 
-## Configuration
+## Meta keys
 
-### FB Connection Tab
-1. Enter your **Facebook App ID** and **App Secret**.
-2. Save credentials, then click **Authenticate with Facebook**.
-3. The connection status card shows token health and days remaining.
+Unchanged: `nrdfi_event_id`, `nrdfi_event_start_time`, `nrdfi_event_end_time` (`Y-m-d\TH:i`, the event's own
+clock time), `nrdfi_event_img_url`, `nrdfi_event_url`, `nrdfi_event_attachment_id`. New ones start `nrdfi_`
+and include `nrdfi_source`, `nrdfi_event_utc_offset`, `nrdfi_owner_name`, `nrdfi_host_type`,
+`nrdfi_featured` and `nrdfi_hidden_by`.
 
-**Required for Facebook App setup:**
-- Add your **Site URL** and **Redirect URI** (shown on the settings page) to your Facebook App's Valid OAuth Redirect URIs.
+## Development
 
-### Schedule Tab
-1. Enter your **Facebook Page ID** (found at your Facebook Page → About → Page transparency).
-2. Optionally set a **Default Event Image URL** for events without cover photos.
-3. Choose a **Date Range** for how far ahead to pull events.
-4. Set the **Schedule** interval or leave as "Never" for manual imports only.
-5. Use **Run Import Now** to trigger an immediate sync.
-
-### Options Tab
-- **Email Expiry Alert** — Sends one email when the token enters the 7-day warning window, and another if it expires.
-- **Enable Event Pages** — Makes events publicly accessible with archive and single post pages, and enables REST API access.
-
-### Log Tab
-- View import activity including created, updated, and deleted events.
-- Logs are automatically trimmed to the last 5 sync cycles.
-
-## Frequently Asked Questions
-
-### How do I get my Facebook App ID and App Secret?
-Create a Facebook App at [Facebook Developers](https://developers.facebook.com/). The App ID and App Secret are in your app's Settings → Basic.
-
-### Where do I find my Facebook Page ID?
-Go to your Facebook Page → About → Page transparency. The Page ID is listed there.
-
-### How often are events updated?
-Based on the schedule you set: hourly, twice daily, daily, or weekly. You can also run imports manually at any time.
-
-### What happens to canceled events?
-Events that exist in WordPress but are no longer returned by the Facebook API are automatically deleted along with their media attachments.
-
-### What happens to past events?
-Past events are automatically removed during each sync. An event is considered past when the current time is beyond its end time, or if there's no end time, one hour after the start time.
-
-### Does the email notification require anything special?
-It uses WordPress's built-in `wp_mail()` function. For reliable delivery, use an SMTP plugin like Fluent SMTP.
+- Unit tests (no WordPress, no dependencies): `php tests/run.php`. Matching results: `php tests/table.php`.
+- Whole plugin on a throwaway site with a fake Facebook: `tests/e2e/run.sh` (instructions at the top), then
+  `tests/e2e/buttons.py`, `front.py` and `screenshots.py` in a browser. Never on a real site.
+- Style: `phpcs` with `phpcs.xml.dist`.
+- The plugin updates itself from the `main` branch of this repository, without releases or tags. **A version
+  change on `main` reaches live sites.**
 
 ## License
 
