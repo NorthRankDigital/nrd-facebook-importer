@@ -1,0 +1,59 @@
+/* Layout only: colours, type and buttons are WordPress's own. */
+.nrdfi .card { max-width: 52em; box-sizing: border-box; }
+.nrdfi-health { display: flex; gap: 6px; align-items: flex-start; font-size: 14px; }
+.nrdfi-health .dashicons { flex: none; }
+.nrdfi-good .dashicons { color: #008a20; }
+.nrdfi-warning .dashicons { color: #996800; }
+.nrdfi-bad .dashicons { color: #d63638; }
+p.nrdfi-warning { border-left: 4px solid #dba617; padding-left: 8px; }
+.nrdfi-held { border-left: 4px solid #dba617; }
+
+.nrdfi-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.nrdfi-side { display: flex; flex-direction: column; gap: 6px; border: 1px solid #c3c4c7; padding: 10px; overflow-wrap: anywhere; }
+.nrdfi-pair .button { margin: 0 6px 6px 0; }
+.nrdfi-excerpt { color: #50575e; }
+
+.nrdfi-filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+
+.nrdfi-events { max-width: 62em; }
+.nrdfi-event { display: flex; gap: 12px; background: #fff; border: 1px solid #c3c4c7; padding: 12px; }
+.nrdfi-event h3 { margin: 0 0 4px; font-size: 15px; }
+.nrdfi-event p { margin: 4px 0; }
+.nrdfi-event-body { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.nrdfi-off { background: #f6f7f7; }
+.nrdfi-state { font-weight: 600; }
+.nrdfi-thumb { flex: none; width: 72px; height: 72px; object-fit: cover; background: #f0f0f1; }
+.nrdfi-thumb-none { display: flex; align-items: center; justify-content: center; font-size: 28px; color: #8c8f94; }
+.nrdfi-badge { display: inline-block; align-self: flex-start; border: 1px solid #8c8f94; border-radius: 3px; padding: 0 6px; font-size: 12px; margin: 2px 4px 2px 0; }
+.nrdfi-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.nrdfi-actions form { margin: 0; }
+.nrdfi-answers { margin-top: 20px; }
+.nrdfi-answers summary { cursor: pointer; }
+
+.nrdfi-form label { display: block; font-weight: 600; margin-bottom: 4px; }
+.nrdfi-form input[type="text"], .nrdfi-form input[type="password"], .nrdfi-form input[type="url"], .nrdfi-form textarea { width: 100%; max-width: 36em; }
+.nrdfi-form .description { display: block; margin-top: 4px; }
+.nrdfi-tick label { font-weight: 400; }
+.nrdfi-picker { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+.nrdfi-preview { display: block; max-width: 160px; height: auto; margin-top: 8px; }
+.nrdfi-preview[hidden] { display: none; }
+
+.nrdfi-sent li { margin-bottom: 14px; overflow-wrap: anywhere; }
+.nrdfi-log td { overflow-wrap: anywhere; }
+
+/* The edit screen's event box. */
+.nrdfi-meta-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.nrdfi-meta-field label { display: block; font-weight: 600; }
+.nrdfi-meta-field input { width: 100%; }
+
+@media (max-width: 600px) {
+  .nrdfi-sides, .nrdfi-meta-fields { grid-template-columns: 1fr; }
+  .nrdfi .card { padding: 10px 12px; }
+  .nrdfi-thumb { width: 52px; height: 52px; }
+  .nrdfi-event { padding: 10px; }
+  .nrdfi-log thead { display: none; }
+  .nrdfi-log tr, .nrdfi-log td { display: block; }
+  .nrdfi-log td { padding: 2px 10px; }
+  .nrdfi-log td:nth-child(1), .nrdfi-log td:nth-child(2) { display: inline-block; padding-top: 8px; color: #50575e; }
+  .nrdfi-log td:nth-child(2) { font-weight: 600; }
+}
