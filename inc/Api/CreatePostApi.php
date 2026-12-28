@@ -40,7 +40,7 @@ class CreatePostApi
   public function syncPosts(array $api_data, $post_type)
   {
     if (!Lock::acquire()) {
-      $this->note('error', 'Sync skipped: another one is still running.');
+      $this->note('warning', 'Sync skipped: another one is still running.');
       return false;
     }
 

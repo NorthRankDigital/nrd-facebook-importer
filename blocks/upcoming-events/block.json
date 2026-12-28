@@ -1,0 +1,28 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/block.json",
+  "apiVersion": 3,
+  "name": "nrdfi/upcoming-events",
+  "title": "Upcoming events",
+  "category": "widgets",
+  "icon": "calendar-alt",
+  "description": "The next events from your Facebook page and the ones added by hand.",
+  "keywords": ["facebook", "events", "calendar"],
+  "textdomain": "NRDFacebookImporter",
+  "attributes": {
+    "layout": { "type": "string", "enum": ["list", "cards"], "default": "list" },
+    "count": { "type": "number", "default": 6 },
+    "eventType": { "type": "string", "enum": ["all", "hosted", "cohosted", "manual"], "default": "all" },
+    "showHost": { "type": "boolean", "default": false },
+    "featuredFirst": { "type": "boolean", "default": true },
+    "emptyMessage": { "type": "string", "default": "" }
+  },
+  "supports": {
+    "html": false,
+    "align": ["wide", "full"],
+    "color": { "text": true, "background": true, "link": true },
+    "spacing": { "margin": true, "padding": true },
+    "typography": { "fontSize": true, "lineHeight": true }
+  },
+  "editorScript": "file:./edit.js",
+  "style": "file:./style.css"
+}

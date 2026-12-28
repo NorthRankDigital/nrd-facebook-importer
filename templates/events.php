@@ -137,7 +137,7 @@ $thumb = function (array $r) {
   <?php endforeach; ?>
 <?php endif; ?>
 
-<h2>All events</h2>
+<h2>Events list</h2>
 <form class="nrdfi-filters" method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>">
   <input type="hidden" name="page" value="nrd_facebook_importer">
   <label>Source

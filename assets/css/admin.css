@@ -54,4 +54,6 @@ p.nrdfi-warning { border-left: 4px solid #dba617; padding-left: 8px; }
   .nrdfi-log thead { display: none; }
   .nrdfi-log tr, .nrdfi-log td { display: block; }
   .nrdfi-log td { padding: 2px 10px; }
+  .nrdfi-log td:nth-child(1), .nrdfi-log td:nth-child(2) { display: inline-block; padding-top: 8px; color: #50575e; }
+  .nrdfi-log td:nth-child(2) { font-weight: 600; }
 }

@@ -97,7 +97,7 @@ class ImportLogger
 
   public function postCreated($post_id, $title)
   {
-    $this->log('post_created', sprintf('Created event: %s', $title), array('post_id' => $post_id));
+    $this->log('post_created', sprintf('Added: %s', $title), array('post_id' => $post_id));
   }
 
   public function postUpdated($post_id, $title)
@@ -115,6 +115,9 @@ class ImportLogger
     $this->log('error', $message, $details);
   }
 
+  /** Kept out of the history people read. */
+  const QUIET = "('sync_start', 'media_downloaded')";
+
   public function getEntries($per_page = 50, $page = 1)
   {
     global $wpdb;
@@ -123,7 +126,7 @@ class ImportLogger
 
     return $wpdb->get_results(
       $wpdb->prepare(
-        "SELECT * FROM {$this->table_name} ORDER BY log_time DESC, id DESC LIMIT %d OFFSET %d",
+        "SELECT * FROM {$this->table_name} WHERE event_type NOT IN " . self::QUIET . " ORDER BY log_time DESC, id DESC LIMIT %d OFFSET %d",
         $per_page,
         $offset
       )
@@ -134,7 +137,7 @@ class ImportLogger
   {
     global $wpdb;
     // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name is from $wpdb->prefix
-    return (int) $wpdb->get_var("SELECT COUNT(*) FROM {$this->table_name}");
+    return (int) $wpdb->get_var("SELECT COUNT(*) FROM {$this->table_name} WHERE event_type NOT IN " . self::QUIET);
   }
 
   public function getLastSync()

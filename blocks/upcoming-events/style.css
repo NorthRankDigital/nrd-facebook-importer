@@ -1,0 +1,12 @@
+/* Layout only. Colours, type and spacing come from the theme. */
+.wp-block-nrdfi-upcoming-events { box-sizing: border-box; }
+.nrdfi-upcoming__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--wp--preset--spacing--40, 1.5rem); }
+.nrdfi-upcoming__item { display: flex; gap: var(--wp--preset--spacing--30, 1rem); align-items: flex-start; min-width: 0; }
+.nrdfi-upcoming__image { width: 7rem; flex: none; aspect-ratio: 4 / 3; object-fit: cover; height: auto; }
+.nrdfi-upcoming__body { min-width: 0; overflow-wrap: anywhere; }
+.nrdfi-upcoming__body > * { margin: 0; }
+.nrdfi-upcoming__name { font-size: 1.15em; }
+.is-layout-cards-nrdfi { grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); }
+.is-layout-cards-nrdfi .nrdfi-upcoming__item { flex-direction: column; gap: 0; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+.is-layout-cards-nrdfi .nrdfi-upcoming__image { width: 100%; aspect-ratio: 1200 / 630; }
+.is-layout-cards-nrdfi .nrdfi-upcoming__body { padding: var(--wp--preset--spacing--30, 1rem); }

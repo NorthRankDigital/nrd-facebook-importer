@@ -23,6 +23,8 @@ final class Init
       Base\UserEdits::class,
       Admin\Screens::class,
       Admin\Forms::class,
+      Front\Block::class,
+      Front\Schema::class,
       Base\AdminNotices::class,
       Base\Lifecycle::class,
     ];
