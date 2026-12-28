@@ -163,6 +163,23 @@ with sync_playwright() as p:
     page.wait_for_load_state('networkidle')
     check('This event comes from Facebook' in page.content(), 'edit screen says where it came from')
 
+    # The classic editor's Update button, through real WordPress.
+    edit_url = page.url
+    page.click('#publish')
+    page.wait_for_load_state('networkidle')
+    page.goto(base + EVENTS)
+    check('Your changes are kept' not in row(page, 'Trivia Night').inner_text(), 'saving without changes is not an edit')
+    start = row(page, 'Open Mic').inner_text()
+    page.goto(edit_url)
+    page.fill('#title', 'Trivia, our words')
+    page.click('#publish')
+    page.wait_for_load_state('networkidle')
+    page.goto(base + EVENTS)
+    check('Your changes are kept' in row(page, 'Trivia, our words').inner_text(), 'an edited name is kept')
+    check(row(page, 'Open Mic').inner_text() == start, 'saving one event leaves the others alone')
+    press(page, 'Trivia, our words', 'Use Facebook')
+    check(row(page, 'Trivia Night').count() == 1, "use Facebook's version again")
+
     for old in ('nrd_facebook_importer_schedule_import', 'nrd_facebook_importer_log'):
         page.goto(base + '/wp-admin/admin.php?page=' + old)
         check('page=nrdfi_' in page.url, 'old address %s still works' % old)

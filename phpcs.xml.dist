@@ -11,13 +11,9 @@
 	<config name="minimum_wp_version" value="5.8"/>
 	<config name="testVersion" value="8.0-"/>
 	<rule ref="WordPress">
-		<!-- Kept from 2.0: PSR-4 file names (the autoloader), camelCase methods, two-space indents. -->
+		<!-- Kept from 2.0: PSR-4 file names (the autoloader) and camelCase methods. -->
 		<exclude name="WordPress.Files.FileName"/>
 		<exclude name="WordPress.NamingConventions.ValidFunctionName"/>
-		<exclude name="Generic.WhiteSpace.DisallowSpaceIndent"/>
-		<exclude name="PEAR.Functions.FunctionCallSignature.Indent"/>
-		<exclude name="Generic.WhiteSpace.ScopeIndent"/>
-		<exclude name="WordPress.Arrays.ArrayIndentation"/>
 		<exclude name="WordPress.PHP.YodaConditions"/>
 		<!-- camelCase properties and variables, as before. ?: is used for plain defaults. -->
 		<exclude name="WordPress.NamingConventions.ValidVariableName"/>
