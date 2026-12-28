@@ -10,7 +10,7 @@ class CustomFieldApi
 {
   private $fields = array();
   private $metaBoxId = 'nrd_facebook_event_details_meta_box';
-  private $metaBoxTitle = 'Facebook Event Details';
+  private $metaBoxTitle = 'Event details';
   private $postType = 'nrd-facebook-event'; 
 
   public function register()
@@ -43,6 +43,8 @@ class CustomFieldApi
   {
     wp_nonce_field('save_custom_meta_box_data', 'custom_meta_box_nonce');
 
+    $this->origin($post);
+
     echo '<div class="nrdfi-meta-fields">';
     foreach ($this->fields as $field) {
       $value = get_post_meta($post->ID, $field['id'], true);
@@ -60,6 +62,19 @@ class CustomFieldApi
       echo '</div>';
     }
     echo '</div>';
+  }
+
+  private function origin($post)
+  {
+    if (get_post_meta($post->ID, 'nrdfi_source', true) !== 'facebook') {
+      return;
+    }
+    echo '<p>This event comes from Facebook. A name, description or picture you change here is kept. Times and links follow Facebook.</p>';
+    $kept = get_post_meta($post->ID, 'nrdfi_keep_title', true) || get_post_meta($post->ID, 'nrdfi_keep_content', true) || get_post_meta($post->ID, 'nrdfi_keep_image', true);
+    if ($kept) {
+      $url = wp_nonce_url(admin_url('admin-post.php?action=nrdfi_event&do=facebook_version&id=' . (int) $post->ID), 'nrdfi_event_' . $post->ID);
+      echo '<p>You have changed it. <a class="button" href="' . esc_url($url) . '">Use Facebook\'s version again</a> (save other edits first)</p>';
+    }
   }
 
   public function saveCustomMetaBoxData($post_id)

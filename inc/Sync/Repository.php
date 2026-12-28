@@ -21,6 +21,7 @@ class Repository
     'end' => 'nrdfi_event_end_time',
     'offset' => 'nrdfi_event_utc_offset',
     'img_url' => 'nrdfi_event_img_url',
+    'fb_img_url' => 'nrdfi_fb_img_url',
     'img_path' => 'nrdfi_event_img_path',
     'url' => 'nrdfi_event_url',
     'owner_id' => 'nrdfi_owner_id',

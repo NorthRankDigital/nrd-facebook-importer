@@ -41,7 +41,7 @@ class CustomPostTypeApi
             'add_new_item' => 'Add New ' . $post_type['title'],
             'edit_item' => 'Edit ' . $post_type['title'],
             'new_item' => 'New ' . $post_type['title'],
-            'all_items' => $post_type['name'],
+            'all_items' => 'All events (list)',
             'view_item' => 'View ' . $post_type['title'],
             'search_items' => 'Search ' . $post_type['plural_title'],
             'not_found' => 'No ' . $post_type['title'] . ' Found',
@@ -51,7 +51,7 @@ class CustomPostTypeApi
           'menu_icon' => 'dashicons-calendar',
           'public' => $is_public,
           'show_ui' => true,
-          'show_in_menu' => true,
+          'show_in_menu' => 'nrd_facebook_importer',
           'rewrite' => $is_public ? array('slug' => 'events') : false,
           'has_archive' => $is_public,
           'publicly_queryable' => $is_public,
@@ -67,6 +67,12 @@ class CustomPostTypeApi
           'taxonomies' => array($post_type['singular_name'] . '_category')
         )
       );
+    }
+
+    // Set when the public pages setting changes, so their addresses work.
+    if (get_option('nrdfi_flush_rewrites')) {
+      delete_option('nrdfi_flush_rewrites');
+      flush_rewrite_rules();
     }
   }
 }

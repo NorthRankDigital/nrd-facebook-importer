@@ -263,3 +263,6 @@ class StubDb
 $GLOBALS['wpdb'] = new StubDb();
 
 function wp_create_nonce($action) { return 'nonce'; }
+
+function delete_post_thumbnail($id) { return delete_post_meta($id, '_thumbnail_id'); }
+function wp_get_attachment_url($id) { return isset(Stub::$posts[$id]) ? 'https://venue.test' . Stub::$posts[$id]['file'] : false; }

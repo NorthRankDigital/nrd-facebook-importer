@@ -20,7 +20,9 @@ final class Init
       Base\Enqueue::class,
       Base\SettingsLinks::class,
       Base\SchedulerController::class,
-      Base\AjaxController::class,
+      Base\UserEdits::class,
+      Admin\Screens::class,
+      Admin\Forms::class,
       Base\AdminNotices::class,
       Base\Lifecycle::class,
     ];

@@ -131,7 +131,7 @@ class TokenManager
 
     $admin_email = get_option('admin_email');
     $site_name = get_bloginfo('name');
-    $settings_url = admin_url('admin.php?page=nrd_facebook_importer');
+    $settings_url = admin_url('admin.php?page=nrdfi_settings');
 
     if ($status === 'expiring') {
       $days_left = $this->getDaysUntilExpiry();
@@ -149,7 +149,7 @@ class TokenManager
       $subject = sprintf('[%s] Facebook Importer token has expired', $site_name);
       $message = sprintf(
         "The Facebook access token for the NRD Facebook Importer plugin on %s has expired.\n\n" .
-        "Event imports will not run until you re-authenticate.\n\n" .
+        "Event imports may stop until you connect again.\n\n" .
         "Re-authenticate here: %s\n",
         $site_name,
         $settings_url

@@ -115,8 +115,9 @@ class Matcher
       $reasons[] = 'Same ticket link';
     }
 
-    $a_cover = $this->cover($a['img_url']);
-    $cover = $a_cover !== '' && $a_cover === $this->cover($b['img_url']);
+    // Facebook's own picture, even when the site shows another one.
+    $a_cover = $this->cover(!empty($a['fb_img_url']) ? $a['fb_img_url'] : $a['img_url']);
+    $cover = $a_cover !== '' && $a_cover === $this->cover(!empty($b['fb_img_url']) ? $b['fb_img_url'] : $b['img_url']);
     if ($cover) {
       $score += 20;
       $reasons[] = 'Same picture';

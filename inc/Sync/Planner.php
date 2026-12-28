@@ -141,7 +141,11 @@ class Planner
       $record['start'] = $event['start_time'];
       $record['end'] = $event['end_time'];
       $record['offset'] = $offset;
-      $record['img_url'] = $event['image_url'];
+      // With a picture of their own, the site keeps showing that one.
+      $record['fb_img_url'] = $event['image_url'];
+      if ($record['keep_image'] === '') {
+        $record['img_url'] = $event['image_url'];
+      }
       $record['url'] = $event['event_url'];
 
       $this->owner($record, $event, !empty($read['fields_fallback']));
@@ -150,6 +154,72 @@ class Planner
     }
 
     return $seen;
+  }
+
+  /** The plan in words, for the preview screen. */
+  public static function describe(array $plan)
+  {
+    $rows = array();
+    foreach ($plan['records'] as $key => $record) {
+      $before = isset($plan['before'][$key]) ? $plan['before'][$key] : null;
+      $row = array('title' => $record['title'], 'start' => $record['start'], 'detail' => array());
+      if (!$before) {
+        if ($record['status'] === 'trash') {
+          continue;
+        }
+        $row['what'] = 'add';
+        if ($record['status'] === 'draft') {
+          $row['detail'][] = self::hiddenBecause($record);
+        }
+      } elseif ($record['status'] === 'trash') {
+        if ($before['status'] === 'trash') {
+          continue;
+        }
+        $row['what'] = 'remove';
+        $row['detail'][] = $record['removed'] === 'past' ? 'it is over' : 'Facebook no longer lists it';
+      } else {
+        if ($record['title'] !== $before['title']) {
+          $row['detail'][] = 'new name (was "' . $before['title'] . '")';
+        }
+        if ($record['content'] !== $before['content']) {
+          $row['detail'][] = 'new description';
+        }
+        if ($record['start'] !== $before['start'] || $record['end'] !== $before['end']) {
+          $row['detail'][] = 'new time';
+        }
+        if ($record['image'] !== '') {
+          $row['detail'][] = 'new picture';
+        }
+        if ($record['status'] === $before['status']) {
+          if (!$row['detail']) {
+            continue;
+          }
+          $row['what'] = 'change';
+        } elseif ($record['status'] === 'publish') {
+          $row['what'] = 'show';
+        } else {
+          $row['what'] = 'hide';
+          $row['detail'][] = self::hiddenBecause($record);
+        }
+      }
+      $rows[] = $row;
+    }
+    foreach ($plan['held'] as $key) {
+      $record = $plan['records'][$key];
+      $rows[] = array('what' => 'held', 'title' => $record['title'], 'start' => $record['start'], 'detail' => array('not listed by Facebook; a person decides'));
+    }
+    return $rows;
+  }
+
+  private static function hiddenBecause(array $record)
+  {
+    $why = array(
+      'user' => 'hidden by you',
+      'duplicate' => 'hidden: same event as another one',
+      'cohost' => 'hidden: co-hosted events are switched off',
+      'past' => 'it is over',
+    );
+    return isset($why[$record['hidden_by']]) ? $why[$record['hidden_by']] : 'hidden';
   }
 
   /** Who made the event: the connected page, someone else, or not said. */

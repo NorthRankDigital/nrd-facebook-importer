@@ -6,9 +6,9 @@
 
 namespace NrdFacebookImporter\Inc\Base;
 
-use NrdFacebookImporter\Inc\Base\BaseController;
+use NrdFacebookImporter\Inc\Sync\Repository;
 
-class Enqueue extends BaseController
+class Enqueue
 {
   public function register()
   {
@@ -17,30 +17,18 @@ class Enqueue extends BaseController
 
   public function enqueue($hook_suffix)
   {
-    $plugin_pages = array(
-      'toplevel_page_nrd_facebook_importer',
-      'facebook-import_page_nrd_facebook_importer_schedule_import',
-      'facebook-import_page_nrd_facebook_importer_log',
-      'facebook-import_page_nrd_facebook_importer_options',
-    );
-
-    // Load CSS on plugin pages and CPT edit screens
+    $page = isset($_GET['page']) ? sanitize_key($_GET['page']) : '';
+    $ours = $page === 'nrd_facebook_importer' || strpos($page, 'nrdfi_') === 0;
     $screen = get_current_screen();
-    $is_cpt_screen = $screen && $screen->post_type === 'nrd-facebook-event';
 
-    if (!in_array($hook_suffix, $plugin_pages) && !$is_cpt_screen) {
+    if (!$ours && !($screen && $screen->post_type === Repository::POST_TYPE)) {
       return;
     }
+    wp_enqueue_style('nrdfi-admin', NRDFI_URL . 'assets/css/admin.css', array(), NRDFI_VERSION);
 
-    wp_enqueue_style('nrdfiPluginCSS', $this->plugin_url . 'assets/css/nrd-fi-style.css');
-
-    if (in_array($hook_suffix, $plugin_pages)) {
-      wp_enqueue_script('nrdfiPluginJS', $this->plugin_url . 'assets/js/nrd-fi-script.js', array('jquery'), null, true);
-      wp_localize_script('nrdfiPluginJS', 'nrdfi_ajax', array(
-          'ajax_url' => admin_url('admin-ajax.php'),
-          'nonce'    => wp_create_nonce('nrdfi_nonce'),
-        )
-      );
+    if ($page === 'nrdfi_settings') {
+      wp_enqueue_media();
+      wp_enqueue_script('nrdfi-admin', NRDFI_URL . 'assets/js/admin.js', array(), NRDFI_VERSION, true);
     }
   }
 }
