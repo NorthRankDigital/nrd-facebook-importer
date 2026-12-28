@@ -1,0 +1,57 @@
+<?xml version="1.0"?>
+<ruleset name="nrd-facebook-importer">
+	<!-- composer require wp-coding-standards/wpcs phpcompatibility/phpcompatibility-wp, then: phpcs -->
+	<file>nrd-facebook-importer.php</file>
+	<file>uninstall.php</file>
+	<file>inc</file>
+	<file>templates</file>
+	<file>blocks</file>
+	<arg name="extensions" value="php"/>
+	<arg value="ps"/>
+	<config name="minimum_wp_version" value="5.8"/>
+	<config name="testVersion" value="8.0-"/>
+	<rule ref="WordPress">
+		<!-- Kept from 2.0: PSR-4 file names (the autoloader), camelCase methods, two-space indents. -->
+		<exclude name="WordPress.Files.FileName"/>
+		<exclude name="WordPress.NamingConventions.ValidFunctionName"/>
+		<exclude name="Generic.WhiteSpace.DisallowSpaceIndent"/>
+		<exclude name="PEAR.Functions.FunctionCallSignature.Indent"/>
+		<exclude name="Generic.WhiteSpace.ScopeIndent"/>
+		<exclude name="WordPress.Arrays.ArrayIndentation"/>
+		<exclude name="WordPress.PHP.YodaConditions"/>
+		<!-- camelCase properties and variables, as before. ?: is used for plain defaults. -->
+		<exclude name="WordPress.NamingConventions.ValidVariableName"/>
+		<exclude name="Universal.Operators.DisallowShortTernary"/>
+		<!-- Short, self-explaining methods carry no boilerplate comment. -->
+		<exclude name="Squiz.Commenting.FunctionComment"/>
+		<exclude name="Squiz.Commenting.VariableComment"/>
+		<exclude name="Squiz.Commenting.FileComment"/>
+		<exclude name="Squiz.Commenting.ClassComment"/>
+		<exclude name="Generic.Commenting.DocComment.MissingShort"/>
+	</rule>
+	<rule ref="PHPCompatibilityWP"/>
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals">
+		<properties>
+			<property name="prefixes" type="array">
+				<element value="nrd"/>
+				<element value="NRDFI"/>
+				<element value="myUpdateChecker"/>
+				<element value="NrdFacebookImporter"/>
+			</property>
+		</properties>
+	</rule>
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals.ShortPrefixPassed"><severity>0</severity></rule>
+	<!-- Templates are included inside a method, so their variables are not global. -->
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound"><exclude-pattern>templates/*</exclude-pattern></rule>
+	<rule ref="WordPress.WP.GlobalVariablesOverride"><exclude-pattern>templates/*</exclude-pattern><exclude-pattern>uninstall.php</exclude-pattern></rule>
+	<rule ref="WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound"><exclude-pattern>uninstall.php</exclude-pattern></rule>
+	<!-- Table names and a fixed list of words are put into SQL; nothing a visitor sends. -->
+	<rule ref="WordPress.DB.PreparedSQL"><exclude-pattern>inc/Base/ImportLogger.php</exclude-pattern><exclude-pattern>uninstall.php</exclude-pattern></rule>
+	<!-- Forms.php checks the nonce and capability in check(), which the sniff can't see.
+	     Elsewhere, reading a filter or notice from the address changes nothing. -->
+	<rule ref="WordPress.Security.NonceVerification.Missing"><exclude-pattern>inc/Admin/Forms.php</exclude-pattern></rule>
+	<rule ref="WordPress.Security.NonceVerification.Recommended"><severity>0</severity></rule>
+	<!-- The sync reads its own table and options directly, and lists all events of a small venue. -->
+	<rule ref="WordPress.DB.SlowDBQuery"><severity>0</severity></rule>
+	<rule ref="WordPress.DB.DirectDatabaseQuery"><severity>0</severity></rule>
+</ruleset>
