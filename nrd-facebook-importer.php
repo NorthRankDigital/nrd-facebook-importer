@@ -8,7 +8,8 @@
   Plugin Name: NRD Facebook Importer
   Plugin URI: https://northrankdigital.com
   Description: Import facebook events from a facebook page
-  Version: 2.0.1
+  Version: 3.0.0-beta1
+  Requires PHP: 8.0
   Author: North Rank Digital
   Author URI: https://northrankdigital.com
   License: GPLv2 or later
@@ -37,10 +38,21 @@
 // If this file is called directly abort!!
 defined('ABSPATH') or die('404 NOT FOUND');
 
+// A second copy in another folder (say, a branch zip uploaded beside the real one)
+// would break the site. Stand down and say so. Nothing may be declared before this.
+if (plugin_basename(__FILE__) !== 'nrd-facebook-importer/nrd-facebook-importer.php'
+  && in_array('nrd-facebook-importer/nrd-facebook-importer.php', (array) get_option('active_plugins', array()), true)) {
+  add_action('admin_notices', function () {
+    echo '<div class="notice notice-error"><p>A second copy of NRD Facebook Importer is switched on and is doing nothing. '
+      . 'Delete neither from this screen: ask your web developer to remove the extra folder.</p></div>';
+  });
+  return;
+}
+
 // Require once the Composer Autoload.
 if (file_exists(dirname(__FILE__) .'/vendor/autoload.php')) {
   require_once dirname(__FILE__) .'/vendor/autoload.php';
-}  
+}
 
 // Define CONSTANTS
 define('NRDFI_VERSION', '3.0.0-beta1');
@@ -49,31 +61,15 @@ define('NRDFI_URL', plugin_dir_url( __FILE__ ));
 define('NRDFI_NAME', plugin_basename(__FILE__));
 
 require 'plugin-update-checker/plugin-update-checker.php';
-use YahnisElsts\PluginUpdateChecker\v5\PucFactory;
 
-$myUpdateChecker = PucFactory::buildUpdateChecker(
+$myUpdateChecker = \YahnisElsts\PluginUpdateChecker\v5\PucFactory::buildUpdateChecker(
   'https://github.com/NorthRankDigital/nrd-facebook-importer',
   __FILE__,
   'nrd-facebook-importer'
 );
 
-/**
- * The code that runs during plugin activation.
- */
-function activate_nrd_facebook_importer()
-{
-  NrdFacebookImporter\Inc\Base\Activate::activate();
-}
-register_activation_hook(__FILE__, 'activate_nrd_facebook_importer');
-
-/**
- * The code that runs during plugin deactivation.
- */
-function deactivate_nrd_facebook_importer()
-{
-  NrdFacebookImporter\Inc\Base\Deactivate::deactivate();
-}
-register_deactivation_hook( __FILE__, 'deactivate_nrd_facebook_importer');
+register_activation_hook(__FILE__, array(\NrdFacebookImporter\Inc\Base\Activate::class, 'activate'));
+register_deactivation_hook(__FILE__, array(\NrdFacebookImporter\Inc\Base\Deactivate::class, 'deactivate'));
 
 /**
  * Initialize all the core classes of the plugin.

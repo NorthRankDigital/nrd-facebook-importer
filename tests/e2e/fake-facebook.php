@@ -82,7 +82,7 @@ add_filter('pre_http_request', function ($pre, $args, $url) {
     $items[] = $item;
   }
 
-  $per_page = 4; // Small, so paging is exercised.
+  $per_page = isset($scenario['per_page']) ? (int) $scenario['per_page'] : 4; // Small, so paging is exercised.
   $after = isset($query['after']) ? (int) $query['after'] : 0;
   if ($mode === 'partial' && $after > 0) {
     return new WP_Error('http_request_failed', 'cURL error 28: Operation timed out');

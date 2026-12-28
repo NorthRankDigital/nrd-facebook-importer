@@ -8,17 +8,22 @@
 
 if (defined('WP_UNINSTALL_PLUGIN')) {
 
-  $custom_post_type = 'nrd-facebook-event';
+  // Deleting an extra copy must not wipe the events the real one is using.
+  if (dirname(WP_UNINSTALL_PLUGIN) !== 'nrd-facebook-importer' && file_exists(WP_PLUGIN_DIR . '/nrd-facebook-importer/nrd-facebook-importer.php')) {
+    return;
+  }
 
-  // Delete all posts
+  wp_clear_scheduled_hook('nrd_facebook_import_event');
+
+  // Delete all posts, including hidden and trashed ones.
   $posts = get_posts([
-    'post_type' => $custom_post_type,
+    'post_type' => 'nrd-facebook-event',
     'numberposts' => -1,
-    'post_status' => 'any'
+    'post_status' => ['publish', 'draft', 'pending', 'future', 'private', 'trash', 'auto-draft'],
   ]);
 
   foreach ($posts as $post) {
-    // Delete attached media
+    // Delete the pictures the importer downloaded.
     $attachment_id = get_post_meta($post->ID, 'nrdfi_event_attachment_id', true);
     if (!empty($attachment_id)) {
       wp_delete_attachment($attachment_id, true);
@@ -35,6 +40,13 @@ if (defined('WP_UNINSTALL_PLUGIN')) {
     'nrd_facebook_token_created',
     'nrd_facebook_token_expires',
     'nrdfi_last_expiry_notice',
+    'nrdfi_sync_state',
+    'nrdfi_sync_lock',
+    'nrdfi_held_removals',
+    'nrdfi_review_pairs',
+    'nrdfi_match_decisions',
+    'nrdfi_db_version',
+    'nrdfi_flush_rewrites',
   ];
 
   foreach ($options as $option) {
