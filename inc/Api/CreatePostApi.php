@@ -66,6 +66,7 @@ class CreatePostApi
         $this->note('warning', $warning);
       }
       update_option('nrdfi_held_removals', $this->ids($plan, $plan['held']), false);
+      $this->saveReview($plan);
       $this->saveState($read, $plan);
 
       if ($this->logger) {
@@ -91,7 +92,9 @@ class CreatePostApi
     }
     try {
       $this->started = time();
-      $this->apply($this->plan(null, $post_type), $post_type);
+      $plan = $this->plan(null, $post_type);
+      $this->apply($plan, $post_type);
+      $this->saveReview($plan);
     } finally {
       Lock::release();
     }
@@ -185,6 +188,9 @@ class CreatePostApi
     update_post_meta($post_id, 'nrdfi_event_img_url', wp_slash($record['img_url']));
 
     $this->picture($post_id, $record);
+    if ($record['merged_into'] !== '') {
+      $this->note('merged', sprintf('Showing one copy of "%s": %s', $record['title'], $record['merge_reason']), array('post_id' => $post_id));
+    }
 
     $this->counts['created']++;
     if ($this->logger) {
@@ -245,6 +251,10 @@ class CreatePostApi
         $this->note('error', 'Could not change an event: ' . $result->get_error_message());
         return;
       }
+    }
+
+    if ($record['merged_into'] !== $before['merged_into'] && $record['merged_into'] !== '') {
+      $this->note('merged', sprintf('Showing one copy of "%s": %s', $record['title'], $record['merge_reason']), array('post_id' => $post_id));
     }
 
     if ($this->picture($post_id, $record)) {
@@ -325,6 +335,21 @@ class CreatePostApi
 
     $this->note('media_downloaded', sprintf('Downloaded the picture for: %s', get_the_title($post_id)), array('attachment_id' => $attachment_id, 'post_id' => $post_id));
     return true;
+  }
+
+  /** The doubtful pairs, by Facebook ID, for the "Needs a look" list. */
+  private function saveReview(array $plan)
+  {
+    $pairs = array();
+    foreach ($plan['review'] as $pair) {
+      $pairs[] = array(
+        'a' => $plan['records'][$pair['a']]['fb_id'],
+        'b' => $plan['records'][$pair['b']]['fb_id'],
+        'score' => $pair['score'],
+        'reasons' => $pair['reasons'],
+      );
+    }
+    update_option('nrdfi_review_pairs', $pairs, false);
   }
 
   private function ids(array $plan, array $keys)

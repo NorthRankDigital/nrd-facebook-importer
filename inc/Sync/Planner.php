@@ -59,6 +59,16 @@ class Planner
     $this->visibility($plan);
     $this->pictures($plan);
 
+    // Only ask about pairs where both would be on the website.
+    $plan['review'] = array_values(array_filter($plan['review'], function ($pair) use ($plan) {
+      foreach (array($pair['a'], $pair['b']) as $key) {
+        if (!in_array($plan['records'][$key]['status'], array('publish', 'new'), true)) {
+          return false;
+        }
+      }
+      return true;
+    }));
+
     return $plan;
   }
 
@@ -243,8 +253,133 @@ class Planner
     unset($record);
   }
 
+  /**
+   * Show one of each real event. Sure matches and "same event" answers hide the
+   * extra copies; doubtful pairs are listed for a person.
+   */
   private function match(array &$plan, array $decisions)
   {
+    $matcher = new Matcher($this->settings, $this->tz);
+
+    $keys = array();
+    foreach ($plan['records'] as $key => $record) {
+      if ($record['source'] !== 'facebook' || $record['fb_id'] === '' || $record['status'] === 'trash'
+        || EventTime::isPast($record['start'], $record['end'], $record['offset'], $this->now, $this->tz)) {
+        continue;
+      }
+      $keys[] = $key;
+      $plan['records'][$key]['merged_into'] = '';
+      $plan['records'][$key]['merge_reason'] = '';
+    }
+
+    $links = array();
+    $unsure = array();
+    $count = count($keys);
+    for ($i = 0; $i < $count; $i++) {
+      for ($j = $i + 1; $j < $count; $j++) {
+        $a = $plan['records'][$keys[$i]];
+        $b = $plan['records'][$keys[$j]];
+        $saved = isset($decisions[Matcher::key($a['fb_id'], $b['fb_id'])]) ? $decisions[Matcher::key($a['fb_id'], $b['fb_id'])] : null;
+        if ($saved) {
+          if ($saved['answer'] === 'same') {
+            $links[] = array('a' => $keys[$i], 'b' => $keys[$j], 'order' => 1000, 'why' => 'You said these are the same event', 'saved' => $saved);
+          }
+          continue;
+        }
+        $result = $matcher->compare($a, $b);
+        $pair = array('a' => $keys[$i], 'b' => $keys[$j], 'order' => $result['score'], 'score' => $result['score'], 'reasons' => $result['reasons'], 'why' => implode('. ', $result['reasons']));
+        if ($result['verdict'] === Matcher::SURE) {
+          $links[] = $pair;
+        } elseif ($result['verdict'] === Matcher::UNSURE) {
+          $unsure[] = $pair;
+        }
+      }
+    }
+    usort($links, function ($x, $y) {
+      return $y['order'] - $x['order'];
+    });
+
+    // Join sure pairs into groups, never putting two of one owner's events together.
+    $group = array();
+    foreach ($keys as $key) {
+      $group[$key] = array($key);
+    }
+    $head = array_combine($keys, $keys) ?: array();
+    $why = array();
+    $choice = array();
+    foreach ($links as $link) {
+      $one = $head[$link['a']];
+      $two = $head[$link['b']];
+      if ($one !== $two && empty($link['saved']) && !$this->canJoin($plan['records'], $group[$one], $group[$two], $decisions)) {
+        $unsure[] = $link;
+        continue;
+      }
+      if (!empty($link['saved']['show'])) {
+        $choice[(string) $link['saved']['show']] = isset($link['saved']['time']) ? $link['saved']['time'] : 0;
+      }
+      $why[$link['a']][] = $link['why'];
+      $why[$link['b']][] = $link['why'];
+      if ($one !== $two) {
+        foreach ($group[$two] as $member) {
+          $head[$member] = $one;
+          $group[$one][] = $member;
+        }
+        unset($group[$two]);
+      }
+    }
+
+    foreach ($group as $members) {
+      if (count($members) < 2) {
+        continue;
+      }
+      $winner = $this->winner($plan['records'], $members, $choice);
+      foreach ($members as $member) {
+        if ($member !== $winner) {
+          $plan['records'][$member]['merged_into'] = $plan['records'][$winner]['fb_id'];
+          $plan['records'][$member]['merge_reason'] = implode('. ', array_unique($why[$member]));
+        }
+      }
+    }
+
+    foreach ($unsure as $pair) {
+      if ($head[$pair['a']] !== $head[$pair['b']]) {
+        $plan['review'][] = $pair;
+      }
+    }
+  }
+
+  private function canJoin(array $records, array $one, array $two, array $decisions)
+  {
+    foreach ($one as $a) {
+      foreach ($two as $b) {
+        $x = $records[$a];
+        $y = $records[$b];
+        $saved = isset($decisions[Matcher::key($x['fb_id'], $y['fb_id'])]) ? $decisions[Matcher::key($x['fb_id'], $y['fb_id'])]['answer'] : '';
+        if ($saved === 'different' || ($saved !== 'same' && $x['owner_id'] !== '' && $x['owner_id'] === $y['owner_id'])) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /** Which copy to show: the one a person picked, else the venue's own, else the fullest. */
+  private function winner(array $records, array $members, array $choice)
+  {
+    $score = function ($key) use ($records, $choice) {
+      $r = $records[$key];
+      $picked = isset($choice[$r['fb_id']]) ? 1 + $choice[$r['fb_id']] : 0;
+      // With co-hosted events switched off, a co-hosted copy could not be shown anyway.
+      $showable = ($this->settings['show_cohosted'] || $r['host'] !== 'cohosted') ? 1 : 0;
+      return array($showable, $picked, $r['host'] === 'hosted' ? 1 : 0, $r['hidden_by'] === 'user' ? 0 : 1, $r['img_url'] !== '' ? 1 : 0, strlen($r['content']));
+    };
+    $best = $members[0];
+    foreach ($members as $member) {
+      if ($score($member) > $score($best)) {
+        $best = $member;
+      }
+    }
+    return $best;
   }
 
   /** "Published = shown": decide which events are published. */
