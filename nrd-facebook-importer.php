@@ -43,6 +43,7 @@ if (file_exists(dirname(__FILE__) .'/vendor/autoload.php')) {
 }  
 
 // Define CONSTANTS
+define('NRDFI_VERSION', '3.0.0-beta1');
 define('NRDFI_PATH', plugin_dir_path( __FILE__ ));
 define('NRDFI_URL', plugin_dir_url( __FILE__ ));
 define('NRDFI_NAME', plugin_basename(__FILE__));

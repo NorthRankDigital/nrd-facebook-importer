@@ -9,6 +9,7 @@
     && isset($app_creds['nrdfi_facebook_app_secret'])
     && strlen($app_creds['nrdfi_facebook_app_id']) >= 15
     && strlen($app_creds['nrdfi_facebook_app_secret']) >= 10;
+  unset($app_creds);
 ?>
 <div class="wrap">
   <h1>Facebook Importer</h1>

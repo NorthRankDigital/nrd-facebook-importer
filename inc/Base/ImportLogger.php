@@ -53,8 +53,8 @@ class ImportLogger
       array(
         'log_time'   => current_time('mysql'),
         'event_type' => sanitize_text_field($event_type),
-        'message'    => sanitize_text_field($message),
-        'details'    => $details ? wp_json_encode($details) : null,
+        'message'    => sanitize_text_field(Redactor::clean($message)),
+        'details'    => $details ? Redactor::clean(wp_json_encode($details)) : null,
       ),
       array('%s', '%s', '%s', '%s')
     );
@@ -64,7 +64,7 @@ class ImportLogger
     }
   }
 
-  private function trimLog($keep_syncs = 5)
+  private function trimLog($keep_syncs = 30)
   {
     global $wpdb;
 
@@ -90,7 +90,7 @@ class ImportLogger
   public function syncComplete($created, $updated, $deleted, $errors)
   {
     $this->log('sync_complete', sprintf(
-      'Import complete: %d created, %d updated, %d deleted, %d errors',
+      'Sync finished: %d added, %d changed, %d moved to the trash, %d problems',
       $created, $updated, $deleted, $errors
     ), compact('created', 'updated', 'deleted', 'errors'));
   }
@@ -123,7 +123,7 @@ class ImportLogger
 
     return $wpdb->get_results(
       $wpdb->prepare(
-        "SELECT * FROM {$this->table_name} ORDER BY log_time DESC LIMIT %d OFFSET %d",
+        "SELECT * FROM {$this->table_name} ORDER BY log_time DESC, id DESC LIMIT %d OFFSET %d",
         $per_page,
         $offset
       )

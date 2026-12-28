@@ -189,9 +189,7 @@ class SchedulerController extends BaseController
     $token_manager = new TokenManager();
     $token_manager->maybeNotifyExpiry();
 
-    $events = $this->facebook_api->fetchPageEvents();
-    $this->createPost->syncPosts($events, 'nrd-facebook-event');
-    $this->createPost->cleanupPastEvents('nrd-facebook-event');
+    return $this->createPost->syncPosts($this->facebook_api->fetchPageEvents(), 'nrd-facebook-event');
   }
 
   public function ajaxRunImport()
@@ -202,8 +200,11 @@ class SchedulerController extends BaseController
       wp_send_json_error('Unauthorized', 403);
     }
 
-    $this->updateDataFromExternalApi();
-    wp_send_json_success(array('message' => 'Import completed successfully.'));
+    if (!$this->updateDataFromExternalApi()) {
+      wp_send_json_success(array('message' => 'A sync is already running.'));
+    }
+    $state = (array) get_option('nrdfi_sync_state', array());
+    wp_send_json_success(array('message' => empty($state['ok']) ? 'Facebook could not be read. See the log.' : 'Sync finished.'));
   }
 
   public function ajaxClearLog()

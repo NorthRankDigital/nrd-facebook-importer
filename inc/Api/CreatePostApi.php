@@ -6,186 +6,280 @@
 
 namespace NrdFacebookImporter\Inc\Api;
 
-use \WP_Query;
 use NrdFacebookImporter\Inc\Base\ImportLogger;
+use NrdFacebookImporter\Inc\Base\Redactor;
+use NrdFacebookImporter\Inc\Sync\Lock;
+use NrdFacebookImporter\Inc\Sync\Planner;
+use NrdFacebookImporter\Inc\Sync\Repository;
 
+/**
+ * Runs a sync: asks the planner what should change, then writes it.
+ */
 class CreatePostApi
 {
+  /** True while the plugin itself is writing, so its changes are not taken for a person's. */
+  public static $writing = false;
+
+  /** Stop fetching pictures after this long; the next sync carries on. */
+  const PICTURE_SECONDS = 240;
+
   private $logger;
   private $counts = array('created' => 0, 'updated' => 0, 'deleted' => 0, 'errors' => 0);
-  private $default_image_url = '';
+  private $started = 0;
 
   public function setLogger(ImportLogger $logger)
   {
     $this->logger = $logger;
   }
 
+  /**
+   * @param array  $api_data A list of events, a read from FacebookAPI, or array('error' => ...).
+   * @param string $post_type
+   * @return bool False when another sync was already running.
+   */
   public function syncPosts(array $api_data, $post_type)
   {
-    if (isset($api_data['error'])) {
-      if ($this->logger) {
-        $this->logger->apiError('Sync aborted: ' . $api_data['error']);
+    if (!Lock::acquire()) {
+      $this->note('error', 'Sync skipped: another one is still running.');
+      return false;
+    }
+
+    try {
+      if (function_exists('set_time_limit')) {
+        @set_time_limit(600);
       }
+      $this->counts = array('created' => 0, 'updated' => 0, 'deleted' => 0, 'errors' => 0);
+      $this->started = time();
+      $read = $this->normalize($api_data);
+
+      if ($this->logger) {
+        $this->logger->syncStart();
+      }
+      if (!empty($read['error']) && $this->logger) {
+        $this->logger->apiError('Facebook could not be read: ' . $read['error']);
+      }
+
+      $plan = $this->plan($read, $post_type);
+      $this->apply($plan, $post_type);
+
+      foreach ($plan['warnings'] as $warning) {
+        $this->note('warning', $warning);
+      }
+      update_option('nrdfi_held_removals', $this->ids($plan, $plan['held']), false);
+      $this->saveState($read, $plan);
+
+      if ($this->logger) {
+        $this->logger->syncComplete($this->counts['created'], $this->counts['updated'], $this->counts['deleted'], $this->counts['errors']);
+      }
+    } finally {
+      Lock::release();
+    }
+    return true;
+  }
+
+  /** What a sync would do. Writes nothing. */
+  public function preview(array $api_data, $post_type = Repository::POST_TYPE)
+  {
+    return $this->plan($this->normalize($api_data), $post_type);
+  }
+
+  /** Apply settings and choices to the events already here, without asking Facebook. */
+  public function reconcile($post_type = Repository::POST_TYPE)
+  {
+    if (!Lock::acquire()) {
+      return false;
+    }
+    try {
+      $this->started = time();
+      $this->apply($this->plan(null, $post_type), $post_type);
+    } finally {
+      Lock::release();
+    }
+    return true;
+  }
+
+  public static function settings()
+  {
+    $schedule = (array) get_option('nrd_facebook_importer_schedule', array());
+    $options = (array) get_option('nrd_facebook_importer_options', array());
+    $page_id = isset($schedule['selected_page']) ? (string) $schedule['selected_page'] : '';
+
+    $name = '';
+    foreach ((array) get_option('nrd_facebook_pages', array()) as $page) {
+      if (isset($page['id']) && (string) $page['id'] === $page_id) {
+        $name = isset($page['name']) ? $page['name'] : '';
+      }
+    }
+
+    return array(
+      'page_id' => $page_id,
+      'venue_name' => $name !== '' ? $name : get_bloginfo('name'),
+      'show_cohosted' => !isset($options['show_cohosted']) || $options['show_cohosted'] !== '0',
+      'default_image' => isset($schedule['default_event_image']) ? (string) $schedule['default_event_image'] : '',
+      'default_image_id' => !empty($options['default_event_image_id']) ? (string) $options['default_event_image_id'] : '',
+    );
+  }
+
+  private function plan($read, $post_type)
+  {
+    $repository = new Repository();
+    $now = new \DateTimeImmutable('now', wp_timezone());
+    $planner = new Planner(self::settings(), $now, wp_timezone());
+
+    return $planner->plan($repository->all($post_type), $read, (array) get_option('nrdfi_match_decisions', array()));
+  }
+
+  private function normalize(array $data)
+  {
+    if (isset($data['error'])) {
+      return array('error' => Redactor::clean($data['error']), 'code' => isset($data['code']) ? (int) $data['code'] : 0, 'events' => array(), 'complete' => false);
+    }
+    if (isset($data['events'])) {
+      return array_merge(array('complete' => true, 'until' => 0, 'fields_fallback' => false), $data);
+    }
+    return array('events' => $data, 'complete' => true, 'until' => 0, 'fields_fallback' => false);
+  }
+
+  private function apply(array $plan, $post_type)
+  {
+    self::$writing = true;
+    try {
+      foreach ($plan['records'] as $key => $record) {
+        if ($record['status'] === 'new') {
+          continue;
+        }
+        if (isset($plan['before'][$key])) {
+          $this->updatePost($plan['before'][$key], $record);
+        } else {
+          $this->createPost($record, $post_type);
+        }
+      }
+    } finally {
+      self::$writing = false;
+    }
+  }
+
+  private function createPost(array $record, $post_type)
+  {
+    $post_id = wp_insert_post(wp_slash(array(
+      'post_title' => $record['title'],
+      'post_content' => $record['content'],
+      'post_type' => $post_type,
+      'post_status' => $record['status'],
+      'post_author' => 1,
+    )), true);
+
+    if (is_wp_error($post_id)) {
+      $this->counts['errors']++;
+      $this->note('error', 'Could not add an event: ' . $post_id->get_error_message());
       return;
     }
 
-    $this->counts = array('created' => 0, 'updated' => 0, 'deleted' => 0, 'errors' => 0);
-
-    $options = get_option('nrd_facebook_importer_schedule', array());
-    $this->default_image_url = isset($options['default_event_image']) ? $options['default_event_image'] : '';
-
-    if ($this->logger) {
-      $this->logger->syncStart();
-    }
-
-    $existing_post_ids = $this->getPostIdsOfPostType($post_type);
-    $timezone = wp_timezone();
-    $now = new \DateTime('now', $timezone);
-
-    $api_data = $this->deduplicateEvents($api_data);
-
-    foreach ($api_data as $data) {
-      $post = [
-        'post_title' => $data['name'],
-        'post_content' => $data['description'],
-        'post_type' => $post_type,
-        'custom_fields' => [
-            'nrdfi_event_id' => $data['id'],
-            'nrdfi_event_start_time' => $data['start_time'],
-            'nrdfi_event_end_time' => $data['end_time'],
-            'nrdfi_event_img_url' => $data['image_url'],
-            'nrdfi_event_url' => $data['event_url']
-          ]
-      ];
-
-      $existing_post_id = $this->getPostIdByFacebookEventId($post['custom_fields']['nrdfi_event_id'], $post['post_type']);
-
-      $is_past = $this->isEventPast($post['custom_fields'], $timezone, $now);
-
-      if (isset($existing_post_id)) {
-        if ($is_past) {
-          $this->deletePost($existing_post_id);
-        } else {
-          $post_id = $this->updatePost($post, $existing_post_id);
-          $existing_post_ids = $this->removePostIdFromArray($existing_post_ids, $post_id);
-        }
-      } else if (!$is_past) {
-        $post_id = $this->createPost($post);
-        $existing_post_ids = $this->removePostIdFromArray($existing_post_ids, $post_id);
+    foreach (Repository::META as $key => $meta_key) {
+      if ($record[$key] !== '') {
+        update_post_meta($post_id, $meta_key, wp_slash($record[$key]));
       }
     }
+    // Page builders may read these even when they are empty.
+    update_post_meta($post_id, 'nrdfi_event_end_time', wp_slash($record['end']));
+    update_post_meta($post_id, 'nrdfi_event_img_url', wp_slash($record['img_url']));
 
-    // Delete events that are in the database but no longer in the API response (canceled/removed)
-    foreach ($existing_post_ids as $orphan_id) {
-      $title = get_the_title($orphan_id);
-      if ($this->logger) {
-        $this->logger->log('post_deleted', sprintf('Removed canceled/missing event: %s', $title), array('post_id' => $orphan_id));
-      }
-      $this->deletePost($orphan_id);
-    }
-
-    if ($this->logger) {
-      $this->logger->syncComplete(
-        $this->counts['created'],
-        $this->counts['updated'],
-        $this->counts['deleted'],
-        $this->counts['errors']
-      );
-    }
-  }
-
-  public function updatePost(array $post, $existing_post_id)
-  {
-    $new_post = [
-      'ID' => $existing_post_id,
-      'post_title' => wp_strip_all_tags($post['post_title']),
-      'post_content' => $post['post_content'],
-      'post_status' => 'publish',
-      'post_author' => 1,
-      'post_type' => $post['post_type']
-    ];
-    $post_id = wp_update_post($new_post);
-
-    if (is_wp_error($post_id)) {
-      $this->counts['errors']++;
-      if ($this->logger) {
-        $this->logger->apiError('Failed to update post: ' . $post_id->get_error_message());
-      }
-      return $post_id->get_error_message();
-    }
-
-    $custom_fields = $post['custom_fields'];
-    if (!empty($custom_fields)) {
-      foreach ($custom_fields as $key => $value) {
-        update_post_meta($post_id, $key, $value);
-      }
-    }
-
-    // Re-download featured image if the source URL changed or if it's missing
-    $image_url = $post['custom_fields']['nrdfi_event_img_url'];
-    $current_img_url = get_post_meta($post_id, 'nrdfi_event_img_url', true);
-    $has_thumbnail = has_post_thumbnail($post_id);
-
-    if ($this->isDownloadableImage($image_url)) {
-      if ($image_url !== $current_img_url) {
-        $this->deleteAttachment($post_id);
-        $this->downloadAndAttachImage($image_url, $post_id);
-      } elseif (!$has_thumbnail) {
-        $this->deleteAttachment($post_id);
-        $this->downloadAndAttachImage($image_url, $post_id);
-      }
-    }
-
-    $this->counts['updated']++;
-    if ($this->logger) {
-      $this->logger->postUpdated($post_id, $post['post_title']);
-    }
-
-    return $post_id;
-  }
-
-  public function createPost(array $post)
-  {
-    $new_post = [
-      'post_title' => wp_strip_all_tags($post['post_title']),
-      'post_content' => $post['post_content'],
-      'post_status' => 'publish',
-      'post_author' => 1,
-      'post_type' => $post['post_type']
-    ];
-    $post_id = wp_insert_post($new_post);
-
-    if (is_wp_error($post_id)) {
-      $this->counts['errors']++;
-      if ($this->logger) {
-        $this->logger->apiError('Failed to create post: ' . $post_id->get_error_message());
-      }
-      return $post_id->get_error_message();
-    }
-
-    $custom_fields = $post['custom_fields'];
-    if (!empty($custom_fields)) {
-      foreach ($custom_fields as $key => $value) {
-        update_post_meta($post_id, $key, $value);
-      }
-    }
-
-    // Download and set featured image
-    $image_url = $post['custom_fields']['nrdfi_event_img_url'];
-    if ($this->isDownloadableImage($image_url)) {
-      $this->downloadAndAttachImage($image_url, $post_id);
-    }
+    $this->picture($post_id, $record);
 
     $this->counts['created']++;
     if ($this->logger) {
-      $this->logger->postCreated($post_id, $post['post_title']);
+      $this->logger->postCreated($post_id, $record['title']);
+    }
+  }
+
+  private function updatePost(array $before, array $record)
+  {
+    $post_id = $record['id'];
+    $changed = array();
+
+    $post = array();
+    if ($record['title'] !== $before['title']) {
+      $post['post_title'] = $record['title'];
+      $changed[] = 'name';
+    }
+    if ($record['content'] !== $before['content']) {
+      $post['post_content'] = $record['content'];
+      $changed[] = 'description';
     }
 
-    return $post_id;
+    $status = $record['status'];
+    $trashing = $status === 'trash' && $before['status'] !== 'trash';
+    // With the trash switched off, "trash" would delete for good.
+    if ($trashing && defined('EMPTY_TRASH_DAYS') && !EMPTY_TRASH_DAYS) {
+      $status = 'draft';
+      $trashing = false;
+    }
+    if ($before['status'] === 'trash' && $status !== 'trash') {
+      wp_untrash_post($post_id);
+      $post['post_status'] = $status;
+      $changed[] = 'brought back';
+    } elseif (!$trashing && $status !== $before['status']) {
+      $post['post_status'] = $status;
+      $changed[] = $status === 'publish' ? 'shown' : 'hidden';
+    }
+
+    foreach (Repository::META as $key => $meta_key) {
+      if ($record[$key] === $before[$key]) {
+        continue;
+      }
+      if ($record[$key] === '' && !in_array($key, array('end', 'img_url'), true)) {
+        delete_post_meta($post_id, $meta_key);
+      } else {
+        update_post_meta($post_id, $meta_key, wp_slash($record[$key]));
+      }
+      if ($key === 'start' || $key === 'end') {
+        $changed[] = 'time';
+      }
+    }
+
+    if ($post) {
+      $post['ID'] = $post_id;
+      $result = wp_update_post(wp_slash($post), true);
+      if (is_wp_error($result)) {
+        $this->counts['errors']++;
+        $this->note('error', 'Could not change an event: ' . $result->get_error_message());
+        return;
+      }
+    }
+
+    if ($this->picture($post_id, $record)) {
+      $changed[] = 'picture';
+    }
+
+    if ($trashing) {
+      wp_trash_post($post_id);
+      $this->counts['deleted']++;
+      $why = $record['removed'] === 'past' ? 'it is over' : 'Facebook no longer lists it';
+      $this->note('post_deleted', sprintf('Moved to the trash because %s: %s', $why, $record['title']), array('post_id' => $post_id));
+      return;
+    }
+
+    if ($changed) {
+      $this->counts['updated']++;
+      $this->note('post_updated', sprintf('Changed (%s): %s', implode(', ', array_unique($changed)), $record['title']), array('post_id' => $post_id));
+    }
+  }
+
+  private function picture($post_id, array $record)
+  {
+    if ($record['image'] === 'default') {
+      set_post_thumbnail($post_id, (int) self::settings()['default_image_id']);
+      return true;
+    }
+    if ($record['image'] !== 'download' || time() - $this->started > self::PICTURE_SECONDS) {
+      return false;
+    }
+    return $this->downloadAndAttachImage($record['img_url'], $post_id);
   }
 
   /**
-   * Download an image from a URL and attach it to a post as the featured image.
+   * Download an image and make it the featured image. The old one is only
+   * removed once the new one is in place.
    */
   private function downloadAndAttachImage($image_url, $post_id)
   {
@@ -197,288 +291,97 @@ class CreatePostApi
       require_once ABSPATH . 'wp-admin/includes/image.php';
     }
 
-    $tmp_file = download_url($image_url);
+    // Signed picture addresses are not logged in full.
+    $path = (string) wp_parse_url($image_url, PHP_URL_PATH);
 
+    $tmp_file = download_url($image_url, 30);
     if (is_wp_error($tmp_file)) {
-      if ($this->logger) {
-        $this->logger->apiError('Failed to download image: ' . $tmp_file->get_error_message(), array('url' => $image_url, 'post_id' => $post_id));
-      }
+      $this->counts['errors']++;
+      $this->note('error', sprintf('Could not download the picture for: %s', get_the_title($post_id)), array('path' => $path, 'post_id' => $post_id));
       return false;
     }
 
-    // Extract a filename from the URL
-    $url_path = wp_parse_url($image_url, PHP_URL_PATH);
-    $filename = basename($url_path);
-
-    // Fallback filename if parsing fails
+    $filename = basename($path);
     if (empty($filename) || strpos($filename, '.') === false) {
       $filename = 'facebook-event-' . $post_id . '.jpg';
     }
 
-    $file_array = array(
-      'name'     => sanitize_file_name($filename),
-      'tmp_name' => $tmp_file,
-    );
-
-    $attachment_id = media_handle_sideload($file_array, $post_id);
-
+    $attachment_id = media_handle_sideload(array('name' => sanitize_file_name($filename), 'tmp_name' => $tmp_file), $post_id);
     if (is_wp_error($attachment_id)) {
       @unlink($tmp_file);
-      if ($this->logger) {
-        $this->logger->apiError('Failed to sideload image: ' . $attachment_id->get_error_message(), array('url' => $image_url, 'post_id' => $post_id));
-      }
+      $this->counts['errors']++;
+      $this->note('error', 'Could not save the picture: ' . $attachment_id->get_error_message(), array('path' => $path, 'post_id' => $post_id));
       return false;
     }
 
-    // Set as featured image and store attachment ID for cleanup
+    $old = (int) get_post_meta($post_id, 'nrdfi_event_attachment_id', true);
     set_post_thumbnail($post_id, $attachment_id);
-    update_post_meta($post_id, 'nrdfi_event_attachment_id', $attachment_id);
-
-    // Set alt text to the event name
-    $event_title = get_the_title($post_id);
-    if (!empty($event_title)) {
-      update_post_meta($attachment_id, '_wp_attachment_image_alt', $event_title);
+    update_post_meta($post_id, 'nrdfi_event_attachment_id', (string) $attachment_id);
+    update_post_meta($post_id, 'nrdfi_event_img_path', wp_slash($path));
+    update_post_meta($attachment_id, '_wp_attachment_image_alt', wp_slash(get_the_title($post_id)));
+    if ($old && $old !== (int) $attachment_id) {
+      wp_delete_attachment($old, true);
     }
 
-    if ($this->logger) {
-      $this->logger->log('media_downloaded', sprintf('Downloaded image for: %s', get_the_title($post_id)), array('attachment_id' => $attachment_id, 'post_id' => $post_id));
-    }
-
-    return $attachment_id;
-  }
-
-  /**
-   * Check if an image URL should be downloaded (skip default/empty URLs).
-   */
-  private function isDownloadableImage($image_url)
-  {
-    if (empty($image_url)) {
-      return false;
-    }
-
-    // Don't download the default fallback image (would create duplicates)
-    if (!empty($this->default_image_url) && $image_url === $this->default_image_url) {
-      return false;
-    }
-
+    $this->note('media_downloaded', sprintf('Downloaded the picture for: %s', get_the_title($post_id)), array('attachment_id' => $attachment_id, 'post_id' => $post_id));
     return true;
   }
 
-  /**
-   * Delete the media attachment associated with a post.
-   */
-  private function deleteAttachment($post_id)
+  private function ids(array $plan, array $keys)
   {
-    $attachment_id = get_post_meta($post_id, 'nrdfi_event_attachment_id', true);
-
-    if (!empty($attachment_id)) {
-      wp_delete_attachment($attachment_id, true);
-      delete_post_meta($post_id, 'nrdfi_event_attachment_id');
-    }
+    return array_values(array_map(function ($key) use ($plan) {
+      return $plan['records'][$key]['id'];
+    }, $keys));
   }
 
-  /**
-   * Deduplicate events with the same start_time and end_time.
-   * Keeps the event with the longer description or a cover image.
-   */
-  private function deduplicateEvents(array $events)
+  private function saveState(array $read, array $plan)
   {
-    $grouped = array();
+    $previous = (array) get_option('nrdfi_sync_state', array());
+    $ok = empty($read['error']);
+    $failures = $ok ? 0 : (isset($previous['failures']) ? (int) $previous['failures'] : 0) + 1;
 
-    foreach ($events as $event) {
-      $key = $event['start_time'] . '|' . $event['end_time'];
+    update_option('nrdfi_sync_state', array(
+      'time' => time(),
+      'last_ok' => $ok ? time() : (isset($previous['last_ok']) ? (int) $previous['last_ok'] : 0),
+      'ok' => $ok,
+      'error' => $ok ? '' : $read['error'],
+      'code' => $ok ? 0 : $read['code'],
+      'counts' => $this->counts,
+      'warnings' => $plan['warnings'],
+      'fields_fallback' => $ok ? !empty($read['fields_fallback']) : !empty($previous['fields_fallback']),
+      'failures' => $failures,
+      'alerted' => $ok ? false : !empty($previous['alerted']),
+    ), false);
 
-      if (!isset($grouped[$key])) {
-        $grouped[$key] = $event;
-      } else {
-        $existing = $grouped[$key];
-
-        // Score each event: prefer longer description, then having a cover image
-        $existing_score = strlen($existing['description']);
-        $new_score = strlen($event['description']);
-
-        if (!empty($existing['image_url'])) {
-          $existing_score += 100;
-        }
-        if (!empty($event['image_url'])) {
-          $new_score += 100;
-        }
-
-        if ($new_score > $existing_score) {
-          // New event is better, replace
-          if ($this->logger) {
-            $this->logger->log('duplicate_skipped', sprintf(
-              'Duplicate skipped: "%s" (same time as "%s")',
-              $existing['name'],
-              $event['name']
-            ));
-          }
-          $grouped[$key] = $event;
-        } else {
-          // Existing is better, skip new
-          if ($this->logger) {
-            $this->logger->log('duplicate_skipped', sprintf(
-              'Duplicate skipped: "%s" (same time as "%s")',
-              $event['name'],
-              $existing['name']
-            ));
-          }
-        }
-      }
-    }
-
-    return array_values($grouped);
+    $this->maybeAlert();
   }
 
-  /**
-   * Check if an event is past based on end time, or start time + 1 hour if no end time.
-   */
-  private function isEventPast($fields, $timezone, $now)
+  /** One email when syncs keep failing, if the site asked for it. */
+  private function maybeAlert()
   {
-    $end_time = isset($fields['nrdfi_event_end_time']) ? $fields['nrdfi_event_end_time'] : '';
-    $start_time = isset($fields['nrdfi_event_start_time']) ? $fields['nrdfi_event_start_time'] : '';
-
-    if (!empty($end_time)) {
-      $event_end = new \DateTime($end_time, $timezone);
-      return $now > $event_end;
-    }
-
-    if (!empty($start_time)) {
-      $event_start = new \DateTime($start_time, $timezone);
-      $event_start->modify('+1 hour');
-      return $now > $event_start;
-    }
-
-    return false;
-  }
-
-  private function addTermsToPost($post_id, $terms, $taxonomy)
-  {
-    if (!is_array($terms)) {
-      $terms = array($terms);
-    }
-    wp_set_object_terms($post_id, $terms, $taxonomy);
-  }
-
-  function getPostIdByFacebookEventId($facebook_event_id, $post_type)
-  {
-    $args = array(
-        'post_type' => $post_type,
-        'meta_query' => array(
-            array(
-                'key' => 'nrdfi_event_id',
-                'value' => $facebook_event_id,
-                'compare' => '='
-            )
-        ),
-        'fields' => 'ids',
-        'posts_per_page' => 1
-    );
-
-    $query = new WP_Query($args);
-
-    if ($query->have_posts()) {
-        $post_id = $query->posts[0];
-        wp_reset_postdata();
-        return $post_id;
-    } else {
-        return null;
-    }
-  }
-
-  public function getPostIdsOfPostType($post_type)
-  {
-    $args = array(
-      'post_type' => $post_type,
-      'posts_per_page' => -1,
-      'fields' => 'ids'
-    );
-
-    $query = new WP_Query($args);
-
-    if ($query->have_posts()) {
-      return $query->posts;
-    } else {
-      return array();
-    }
-  }
-
-  public function removePostIdFromArray($post_ids, $remove_id)
-  {
-    if (($key = array_search($remove_id, $post_ids)) !== false) {
-      unset($post_ids[$key]);
-    }
-    $post_ids = array_values($post_ids);
-    return $post_ids;
-  }
-
-  public function deletePost($post_id)
-  {
-    $title = get_the_title($post_id);
-
-    // Delete attached media first
-    $this->deleteAttachment($post_id);
-
-    $result = wp_delete_post($post_id, true);
-
-    if ($result) {
-      $this->counts['deleted']++;
-      if ($this->logger) {
-        $this->logger->postDeleted($post_id, $title);
-      }
-      return true;
-    } else {
-      $this->counts['errors']++;
-      if ($this->logger) {
-        $this->logger->apiError(sprintf('Failed to delete post ID: %d', $post_id));
-      }
-      return false;
-    }
-  }
-
-  /**
-   * Find and delete all events whose date has passed, including their media.
-   */
-  public function cleanupPastEvents($post_type)
-  {
-    $timezone = wp_timezone();
-    $now = new \DateTime('now', $timezone);
-    $cleaned = 0;
-
-    // Query all event posts
-    $args = array(
-      'post_type' => $post_type,
-      'posts_per_page' => -1,
-      'fields' => 'ids',
-    );
-
-    $query = new WP_Query($args);
-
-    if (!$query->have_posts()) {
+    $options = (array) get_option('nrd_facebook_importer_options', array());
+    $state = (array) get_option('nrdfi_sync_state', array());
+    if (empty($options['email_sync_alert']) || $options['email_sync_alert'] !== '1' || $state['failures'] < 3 || $state['alerted']) {
       return;
     }
-
-    foreach ($query->posts as $post_id) {
-      $fields = array(
-        'nrdfi_event_start_time' => get_post_meta($post_id, 'nrdfi_event_start_time', true),
-        'nrdfi_event_end_time'   => get_post_meta($post_id, 'nrdfi_event_end_time', true),
-      );
-
-      if (empty($fields['nrdfi_event_start_time'])) {
-        continue;
-      }
-
-      if ($this->isEventPast($fields, $timezone, $now)) {
-        $this->deletePost($post_id);
-        $cleaned++;
-      }
-    }
-
-    wp_reset_postdata();
-
-    if ($cleaned > 0 && $this->logger) {
-      $this->logger->log('cleanup', sprintf('Cleaned up %d past %s', $cleaned, $cleaned === 1 ? 'event' : 'events'));
-    }
+    wp_mail(
+      get_option('admin_email'),
+      sprintf('[%s] Facebook events are not syncing', get_bloginfo('name')),
+      sprintf(
+        "The last %d attempts to read events from Facebook failed.\n\nLatest problem: %s\n\nYour events are still on the site. Check the connection here: %s\n",
+        $state['failures'],
+        $state['error'],
+        admin_url('admin.php?page=nrd_facebook_importer')
+      )
+    );
+    $state['alerted'] = true;
+    update_option('nrdfi_sync_state', $state, false);
   }
 
+  private function note($type, $message, $details = null)
+  {
+    if ($this->logger) {
+      $this->logger->log($type, $message, $details);
+    }
+  }
 }

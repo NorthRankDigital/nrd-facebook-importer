@@ -22,6 +22,7 @@ final class Init
       Base\SchedulerController::class,
       Base\AjaxController::class,
       Base\AdminNotices::class,
+      Base\Lifecycle::class,
     ];
   }
 

@@ -261,3 +261,5 @@ class StubDb
   public function get_results($sql) { return array(); }
 }
 $GLOBALS['wpdb'] = new StubDb();
+
+function wp_create_nonce($action) { return 'nonce'; }

@@ -21,10 +21,8 @@ class TokenManager
   public function isUserTokenExpired()
   {
     $expires = $this->getUserTokenExpiry();
-    if ($expires === 0) {
-      return true;
-    }
-    return time() > $expires;
+    // 1.1.9 saved no expiry date: unknown is not expired.
+    return $expires !== 0 && time() > $expires;
   }
 
   public function isUserTokenSet()
@@ -59,6 +57,9 @@ class TokenManager
     }
     if ($this->isUserTokenExpired()) {
       return 'expired';
+    }
+    if ($this->getUserTokenExpiry() === 0) {
+      return 'unknown';
     }
     if ($this->isExpiringWithinDays(7)) {
       return 'expiring';

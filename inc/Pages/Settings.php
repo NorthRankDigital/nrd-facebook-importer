@@ -7,6 +7,7 @@
 namespace NrdFacebookImporter\Inc\Pages;
 
 use NrdFacebookImporter\Inc\Base\BaseController;
+use NrdFacebookImporter\Inc\Sync\EventTime;
 
 use NrdFacebookImporter\Inc\Api\SettingsApi;
 use NrdFacebookImporter\Inc\Api\CustomFieldApi;
@@ -96,15 +97,16 @@ class Settings extends BaseController
       case 'event_status':
         $start = get_post_meta($post_id, 'nrdfi_event_start_time', true);
         $end = get_post_meta($post_id, 'nrdfi_event_end_time', true);
-        $now = current_time('Y-m-d\TH:i');
-        $check_time = !empty($end) ? $end : $start;
+        $offset = get_post_meta($post_id, 'nrdfi_event_utc_offset', true);
+        $now = new \DateTimeImmutable('now', wp_timezone());
+        $starts = EventTime::moment($start, $offset);
 
-        if (empty($start)) {
+        if (!$starts) {
           echo '<span style="color:#999;">Unknown</span>';
-        } elseif ($start <= $now && (!$end || $end >= $now)) {
-          echo '<span style="color:#00a32a;font-weight:600;">Happening Now</span>';
-        } elseif ($check_time < $now) {
+        } elseif (EventTime::isPast($start, $end, $offset, $now)) {
           echo '<span style="color:#999;">Past</span>';
+        } elseif ($starts <= $now) {
+          echo '<span style="color:#00a32a;font-weight:600;">Happening Now</span>';
         } else {
           echo '<span style="color:#2271b1;font-weight:600;">Upcoming</span>';
         }

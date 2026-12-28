@@ -14,8 +14,13 @@ class ManagerCallbacks extends BaseController
   {
     $output = array();
 
+    $current = (array) get_option('nrd_facebook_importer', array());
     foreach ( $this->api_settings as $key => $value ) {
-      $output[$key] = isset($input[$key]) ? sanitize_text_field($input[$key]) : '';
+      $output[$key] = isset($input[$key]) ? trim(sanitize_text_field($input[$key])) : '';
+    }
+    // The secret is never put back in the page, so an empty box keeps it.
+    if ($output['nrdfi_facebook_app_secret'] === '' && !empty($current['nrdfi_facebook_app_secret'])) {
+      $output['nrdfi_facebook_app_secret'] = $current['nrdfi_facebook_app_secret'];
     }
 
     return $output;
@@ -33,7 +38,16 @@ class ManagerCallbacks extends BaseController
     $title = $args['title'];
     $option_name = $args['option_name'];
     $input = get_option($option_name);
-    
+
+    if ($name === 'nrdfi_facebook_app_secret') {
+      $set = !empty($input[$name]);
+      echo '<input type="password" class="regular-text" autocomplete="new-password" name="' . esc_attr($option_name) . '[' . esc_attr($name) . ']" value="" placeholder="' . esc_attr($set ? 'Saved - type here to replace it' : $title) . '"/>';
+      if ($set) {
+        echo '<p class="description">A secret is saved. Leave this empty to keep it.</p>';
+      }
+      return;
+    }
+
     echo '<input type="text" class="regular-text ' . esc_attr($classes) . '" name="' . esc_attr($option_name) . '[' . esc_attr($name) . ']' . '" value="' . esc_attr(isset($input[$name]) ? $input[$name] : '') . '" placeholder="' . esc_attr($title) . '"/>';
   }
 

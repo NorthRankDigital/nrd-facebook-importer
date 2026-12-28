@@ -193,3 +193,28 @@ test('8: every request has a timeout', function () {
     check(!empty($args['timeout']), 'no timeout');
   }
 });
+
+test('7: the picture goes when the trash is emptied', function () {
+  (new \NrdFacebookImporter\Inc\Base\Lifecycle())->register();
+  sync(array(ev(1, 'A', at(2), '', array('image_url' => 'https://cdn.test/a.jpg'))));
+  $id = id_of(1);
+  $picture = get_post_thumbnail_id($id);
+  wp_trash_post($id);
+  check(isset(Stub::$posts[$picture]), 'deleted too early');
+  wp_delete_post($id, true);
+  check(!isset(Stub::$posts[$picture]), 'left behind');
+});
+
+test('3: held removals can be confirmed or kept', function () {
+  $all = array(ev(1, 'A', at(2)), ev(2, 'B', at(3)), ev(3, 'C', at(4)), ev(4, 'D', at(5)));
+  sync($all);
+  sync(array($all[0]));
+  (new \NrdFacebookImporter\Inc\Base\HeldRemovals())->answer('keep');
+  sync(array($all[0]));
+  same(4, count(events('publish')), 'kept and not asked again');
+  same(array(), get_option('nrdfi_held_removals'));
+  sync($all);
+  sync(array($all[0]));
+  (new \NrdFacebookImporter\Inc\Base\HeldRemovals())->answer('remove');
+  same(3, count(events('trash')));
+});
